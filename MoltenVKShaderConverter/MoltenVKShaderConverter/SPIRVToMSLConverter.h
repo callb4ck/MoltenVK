@@ -264,6 +264,19 @@ namespace mvk {
 		bool usesPhysicalStorageBufferAddressesCapability = false;
 		std::map<uint32_t, MSLSpecializationMacroInfo> specializationMacros;
 
+		/**
+		 * SBOX PATCH: Metal function constant indices must be in [0, 65535], but SPIR-V SpecIds
+		 * can be any 32-bit value. SpecIds above 65535 are remapped to free indices in that range.
+		 * Maps the original Vulkan specialization constantID to the Metal function constant index.
+		 */
+		std::map<uint32_t, uint32_t> specConstantIDRemap;
+
+		/** Returns the Metal function constant index for the Vulkan specialization constantID. */
+		uint32_t getRemappedSpecConstantID(uint32_t constantID) const {
+			auto iter = specConstantIDRemap.find(constantID);
+			return iter != specConstantIDRemap.end() ? iter->second : constantID;
+		}
+
 	} SPIRVToMSLConversionResultInfo;
 
 	/** The results of a SPIRV to MSL conversion. */

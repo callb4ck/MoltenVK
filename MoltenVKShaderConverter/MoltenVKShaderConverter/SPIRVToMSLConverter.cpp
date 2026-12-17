@@ -22,6 +22,7 @@
 #include "FileSupport.h"
 #include "SPIRVSupport.h"
 #include <fstream>
+#include <set>
 
 using namespace mvk;
 using namespace std;
@@ -337,6 +338,32 @@ MVK_PUBLIC_SYMBOL bool SPIRVToMSLConverter::convert(SPIRVToMSLConversionConfigur
 				}
 			}
 		}
+		// SBOX PATCH: Metal function constant indices must be in [0, 65535]. Remap any SPIR-V
+		// SpecIds above that range to unused indices, counting down from 65535, and record the
+		// mapping so the Vulkan specialization constantIDs can be translated when specializing.
+		{
+			auto specConsts = pMSLCompiler->get_specialization_constants();
+			std::set<uint32_t> usedSpecIDs;
+			for (auto& sc : specConsts) {
+				if (sc.constant_id <= 65535) { usedSpecIDs.insert(sc.constant_id); }
+			}
+			uint32_t nextSpecID = 65535;
+			for (auto& sc : specConsts) {
+				if (sc.constant_id <= 65535) { continue; }
+				auto remapIter = conversionResult.resultInfo.specConstantIDRemap.find(sc.constant_id);
+				uint32_t newSpecID;
+				if (remapIter != conversionResult.resultInfo.specConstantIDRemap.end()) {
+					newSpecID = remapIter->second;
+				} else {
+					while (usedSpecIDs.count(nextSpecID) && nextSpecID > 0) { nextSpecID--; }
+					newSpecID = nextSpecID;
+					usedSpecIDs.insert(newSpecID);
+					conversionResult.resultInfo.specConstantIDRemap[sc.constant_id] = newSpecID;
+				}
+				pMSLCompiler->set_decoration(sc.id, spv::DecorationSpecId, newSpecID);
+			}
+		}
+
 		conversionResult.msl = pMSLCompiler->compile();
 
         if (shouldLogMSL) { logSource(conversionResult.resultLog, conversionResult.msl, "MSL", "Converted"); }

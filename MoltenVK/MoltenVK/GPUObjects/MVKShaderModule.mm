@@ -57,11 +57,12 @@ MVKMTLFunction::~MVKMTLFunction() {
 
 // If the size of the workgroup dimension is specialized, extract it from the
 // specialization info, otherwise use the value specified in the SPIR-V shader code.
-static uint32_t getWorkgroupDimensionSize(const SPIRVWorkgroupSizeDimension& wgDim, const VkSpecializationInfo* pSpecInfo) {
+static uint32_t getWorkgroupDimensionSize(const SPIRVWorkgroupSizeDimension& wgDim, const VkSpecializationInfo* pSpecInfo,
+										  const SPIRVToMSLConversionResultInfo& resultInfo) {
 	if (wgDim.isSpecialized && pSpecInfo) {
 		for (uint32_t specIdx = 0; specIdx < pSpecInfo->mapEntryCount; specIdx++) {
 			const VkSpecializationMapEntry* pMapEntry = &pSpecInfo->pMapEntries[specIdx];
-			if (pMapEntry->constantID == wgDim.specializationID) {
+			if (resultInfo.getRemappedSpecConstantID(pMapEntry->constantID) == wgDim.specializationID) {	// SBOX PATCH
 				return *reinterpret_cast<uint32_t*>((uintptr_t)pSpecInfo->pData + pMapEntry->offset) ;
 			}
 		}
@@ -84,7 +85,7 @@ MVKMTLFunction MVKShaderLibrary::getMTLFunction(const VkSpecializationInfo* pSpe
 		vector<pair<uint32_t, MVKShaderMacroValue>> spec_list;
 		for (uint32_t specIdx = 0; specIdx < pSpecializationInfo->mapEntryCount; specIdx++) {
 			const VkSpecializationMapEntry* pMapEntry = &pSpecializationInfo->pMapEntries[specIdx];
-			uint32_t const_id = pMapEntry->constantID;
+			uint32_t const_id = _shaderConversionResultInfo.getRemappedSpecConstantID(pMapEntry->constantID);	// SBOX PATCH
 			MVKShaderMacroValue macro_value = {};
 			size_t size = min(pMapEntry->size, sizeof(macro_value.value));
 
@@ -138,8 +139,9 @@ MVKMTLFunction MVKShaderLibrary::getMTLFunction(const VkSpecializationInfo* pSpe
 						// Metal function constant value that matches the Vulkan specialization constantID.
 						for (uint32_t specIdx = 0; specIdx < pSpecializationInfo->mapEntryCount; specIdx++) {
 							const VkSpecializationMapEntry* pMapEntry = &pSpecializationInfo->pMapEntries[specIdx];
+							uint32_t mtlFCIndex = _shaderConversionResultInfo.getRemappedSpecConstantID(pMapEntry->constantID);	// SBOX PATCH
 							for (MTLFunctionConstant* mfc in mtlFCs) {
-								if (mfc.index == pMapEntry->constantID) {
+								if (mfc.index == mtlFCIndex) {
 									[mtlFCVals setConstantValue: ((char*)pSpecializationInfo->pData + pMapEntry->offset)
 														   type: mfc.type
 														atIndex: mfc.index];
@@ -167,9 +169,9 @@ MVKMTLFunction MVKShaderLibrary::getMTLFunction(const VkSpecializationInfo* pSpe
 			_owner->setMetalObjectLabel(mtlFunc, dbName);
 
 			auto& wgSize = _shaderConversionResultInfo.entryPoint.workgroupSize;
-			return MVKMTLFunction(mtlFunc, _shaderConversionResultInfo, MTLSizeMake(getWorkgroupDimensionSize(wgSize.width, pSpecializationInfo),
-																					getWorkgroupDimensionSize(wgSize.height, pSpecializationInfo),
-																					getWorkgroupDimensionSize(wgSize.depth, pSpecializationInfo)));
+			return MVKMTLFunction(mtlFunc, _shaderConversionResultInfo, MTLSizeMake(getWorkgroupDimensionSize(wgSize.width, pSpecializationInfo, _shaderConversionResultInfo),
+																					getWorkgroupDimensionSize(wgSize.height, pSpecializationInfo, _shaderConversionResultInfo),
+																					getWorkgroupDimensionSize(wgSize.depth, pSpecializationInfo, _shaderConversionResultInfo)));
 		}
 	}
 }
