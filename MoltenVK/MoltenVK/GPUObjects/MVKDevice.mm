@@ -3888,7 +3888,13 @@ void MVKDevice::getDescriptorSetLayoutSupport(const VkDescriptorSetLayoutCreateI
 	for (uint32_t i = 0; i < pCreateInfo->bindingCount; i++) {
 		descriptorCount += pCreateInfo->pBindings[i].descriptorCount;
 	}
-	pSupport->supported = (descriptorCount < _physicalDevice->getMaxPerSetDescriptorCount());
+	// SBOX PATCH: with Tier 2 Metal argument buffers, descriptor sets live in argument buffers
+	// and are bounded by the update-after-bind limits this device already advertises (1e6),
+	// not by the per-stage binding-slot limits used to compute maxPerSetDescriptors.
+	uint32_t maxSetDescCount = (_physicalDevice->isTier2MetalArgumentBuffers()
+								? 1000000u
+								: _physicalDevice->getMaxPerSetDescriptorCount());
+	pSupport->supported = (descriptorCount < maxSetDescCount);
 
 	// Check whether the layout has a variable-count descriptor, and if so, whether we can support it.
 	for (auto* next = (VkBaseOutStructure*)pSupport->pNext; next; next = next->pNext) {
@@ -3990,12 +3996,18 @@ void MVKDevice::getDescriptorVariableDescriptorCountLayoutSupport(const VkDescri
 		}
 	}
 	auto& mtlFeats = _physicalDevice->_metalFeatures;
+	// SBOX PATCH: use the bindless (update-after-bind) limits when Tier 2 argument buffers are in use.
+	bool isBindless = _physicalDevice->isTier2MetalArgumentBuffers();
+	uint32_t maxBuffCnt = isBindless ? 1000000u : mtlFeats.maxPerStageBufferCount;
+	uint32_t maxTexCnt  = isBindless ? 1000000u : mtlFeats.maxPerStageTextureCount;
+	uint32_t maxSampCnt = isBindless ? 1000000u : mtlFeats.maxPerStageSamplerCount;
+	auto remaining = [](uint32_t maxCnt, uint32_t usedCnt) { return maxCnt > usedCnt ? maxCnt - usedCnt : 0u; };
 	switch (pCreateInfo->pBindings[varBindingIdx].descriptorType) {
 		case VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER:
 		case VK_DESCRIPTOR_TYPE_STORAGE_BUFFER:
 		case VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC:
 		case VK_DESCRIPTOR_TYPE_STORAGE_BUFFER_DYNAMIC:
-			maxVarDescCount = mtlFeats.maxPerStageBufferCount - mtlBuffCnt;
+			maxVarDescCount = remaining(maxBuffCnt, mtlBuffCnt);
 			break;
 		case VK_DESCRIPTOR_TYPE_INLINE_UNIFORM_BLOCK:
 			maxVarDescCount = (uint32_t)min<VkDeviceSize>(mtlFeats.maxMTLBufferSize, numeric_limits<uint32_t>::max());
@@ -4003,19 +4015,19 @@ void MVKDevice::getDescriptorVariableDescriptorCountLayoutSupport(const VkDescri
 		case VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE:
 		case VK_DESCRIPTOR_TYPE_UNIFORM_TEXEL_BUFFER:
 		case VK_DESCRIPTOR_TYPE_INPUT_ATTACHMENT:
-			maxVarDescCount = mtlFeats.maxPerStageTextureCount - mtlTexCnt;
+			maxVarDescCount = remaining(maxTexCnt, mtlTexCnt);
 			break;
 		case VK_DESCRIPTOR_TYPE_STORAGE_IMAGE:
 		case VK_DESCRIPTOR_TYPE_STORAGE_TEXEL_BUFFER:
-				maxVarDescCount = min(mtlFeats.maxPerStageTextureCount - mtlTexCnt,
-						    		  mtlFeats.maxPerStageBufferCount - mtlBuffCnt);
+				maxVarDescCount = min(remaining(maxTexCnt, mtlTexCnt),
+						    		  remaining(maxBuffCnt, mtlBuffCnt));
 			break;
 		case VK_DESCRIPTOR_TYPE_SAMPLER:
-				maxVarDescCount = mtlFeats.maxPerStageSamplerCount - mtlSampCnt;
+				maxVarDescCount = remaining(maxSampCnt, mtlSampCnt);
 			break;
 		case VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER:
-				maxVarDescCount = min(mtlFeats.maxPerStageTextureCount - mtlTexCnt,
-						    		  mtlFeats.maxPerStageSamplerCount - mtlSampCnt);
+				maxVarDescCount = min(remaining(maxTexCnt, mtlTexCnt),
+						    		  remaining(maxSampCnt, mtlSampCnt));
 			break;
 		default:
 			break;
