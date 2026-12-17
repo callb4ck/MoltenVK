@@ -3277,6 +3277,7 @@ void MVKPhysicalDevice::initPipelineCacheUUID() {
 	uint32_t mtlFeatures = 0;
 	mtlFeatures |= _isUsingMetalArgumentBuffers << 0;
 	mtlFeatures |= 1u << 31;	// SBOX PATCH: pipeline cache format includes specConstantIDRemap; reject older caches.
+	mtlFeatures |= 1u << 30;	// SBOX PATCH: MSL changed for non-Dref access to depth-promoted images; reject older caches.
 	*(uint32_t*)&_properties.pipelineCacheUUID[uuidComponentOffset] = NSSwapHostIntToBig(mtlFeatures);
 	uuidComponentOffset += sizeof(mtlFeatures);
 }

@@ -255,6 +255,24 @@ function update_repo() {
 	fi
 }
 
+# Apply the patches in ExternalPatches/<repo name>, in name order, to a fetched repository.
+# Patches that are already applied are skipped, so this can be run repeatedly.
+# $1 repo name
+function apply_patches() {
+	PATCH_DIR="${EXT_PATCH_DIR}/$1"
+	if [ ! -d "${PATCH_DIR}" ]; then return; fi
+
+	for PATCH in "${PATCH_DIR}"/*.patch; do
+		if [ ! -e "${PATCH}" ]; then continue; fi
+		if git -C $1 apply --reverse --check "${PATCH}" 2> /dev/null; then
+			echo "$1: already applied $(basename "${PATCH}")"
+		else
+			echo "$1: applying $(basename "${PATCH}")"
+			git -C $1 apply "${PATCH}"
+		fi
+	done
+}
+
 # Build a repository
 # $1 repo name
 function build_repo() {
@@ -278,6 +296,7 @@ function build_repo() {
 
 EXT_DIR=External
 EXT_REV_DIR=../ExternalRevisions
+EXT_PATCH_DIR=../ExternalPatches
 
 echo
 echo ========== Retrieving MoltenVK dependencies into ${EXT_DIR} ==========
@@ -340,6 +359,7 @@ else
 	REPO_REV=$(cat "${EXT_REV_DIR}/${REPO_NAME}_repo_revision")
 
 	update_repo ${REPO_NAME} ${REPO_URL} ${REPO_REV}
+	apply_patches ${REPO_NAME}
 fi
 
 
