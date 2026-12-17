@@ -2657,6 +2657,15 @@ VkResult MVKPipelineCache::writeDataImpl(size_t* pDataSize, void* pData) {
 		if ( !pDataSize ) { return VK_SUCCESS; }
 
 		if (pData) {
+			// The cache may have been marked dirty (by pipelines compiled on other threads) since the app
+			// queried the size, which resets _dataSize to zero. Recompute it before writing, so the write
+			// never uses a stale or zero-sized buffer, and the size check below remains valid.
+			if (_dataSize == 0) {
+				mvk::countbuf cb;
+				ostream outStream(&cb);
+				writeData(outStream, true);
+				_dataSize = cb.buffSize;
+			}
 			if (*pDataSize >= _dataSize) {
 				mvk::membuf mb((char*)pData, _dataSize);
 				ostream outStream(&mb);
